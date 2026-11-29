@@ -201,6 +201,41 @@ order — so a shift that is both off duty and at the wrong depot reads as
 # {<AssignmentReason.WRONG_LOCATION: 'wrong_location'>}, which is why assign gave None
 ```
 
+### When a job could be taken
+
+A `None` from `assign` is not always final. `frees_at` answers with the first
+moment from `job.at` on at which some shift of the roster could take the job,
+and with `None` when waiting changes nothing. Only two of the filters lift by
+themselves: a shift that has not begun frees at its start, a cooling-down
+courier when their lock runs out. The wrong depot and a used-up capacity never
+heal, so those shifts are not waited for.
+
+```python
+from datetime import datetime, timedelta, timezone
+
+from shift_planner import Cooldown, CooldownBoard, Dispatcher, Job, Roster, Shift
+
+noon = datetime(2026, 5, 4, 12, tzinfo=timezone.utc)
+waiting = Roster(
+    [
+        Shift("anna", "depot-north", noon, timedelta(hours=4), capacity=5),
+        Shift("boris", "depot-north", noon + timedelta(hours=2), timedelta(hours=4)),
+    ]
+)
+dispatcher = Dispatcher(
+    waiting, cooldowns=CooldownBoard(cooldown=Cooldown(timedelta(minutes=20)))
+)
+job = Job(location="depot-north", at=noon)
+
+dispatcher.frees_at(job)  # noon, anna is on duty already
+
+after_refusal = dispatcher.refuse("anna", noon)
+after_refusal.assign(job)  # None, anna is cooling down and boris is not on duty
+after_refusal.frees_at(job)  # 12:20, anna's lock lifts first
+after_refusal.frees_at(job, taken={"anna": 5})  # 14:00, anna is full, boris starts then
+after_refusal.frees_at(Job("depot-west", noon))  # None, no amount of waiting helps
+```
+
 ### Refusal cooldown
 
 Declining a job puts a courier on a cooldown of a fixed length instead of
@@ -319,7 +354,7 @@ the job's location, must cover the job's moment, must have spare capacity, and
 its worker must not be cooling down. Only then does the policy order what
 survived. The first candidate takes the job, and `assign` returns `None` when
 nobody survived the filter — `explain` then names the filter each shift fell
-out on.
+out on, and `frees_at` says whether that filter lifts on its own.
 
 The filter is fixed; the order is yours. A policy is any object with a
 `sort_key(candidate)` method returning a tuple:

@@ -141,6 +141,16 @@ class Dispatcher:
             return AssignmentReason.COOLING_DOWN
         return AssignmentReason.ELIGIBLE
 
+    def _frees_at(self, job: Job, candidate: Candidate) -> datetime | None:
+        shift = candidate.shift
+        if shift.location != job.location or candidate.spare_capacity <= 0:
+            return None
+        moment = max(job.at, shift.start)
+        lift = self.cooldowns.lifts_at(shift.worker, moment)
+        if lift is not None:
+            moment = lift
+        return moment if shift.covers(moment) else None
+
     def explain(
         self, job: Job, taken: Mapping[str, int] | None = None
     ) -> tuple[AssignmentVerdict, ...]:
@@ -174,3 +184,24 @@ class Dispatcher:
     ) -> Candidate | None:
         ordered = self.candidates(job, taken)
         return ordered[0] if ordered else None
+
+    def frees_at(
+        self, job: Job, taken: Mapping[str, int] | None = None
+    ) -> datetime | None:
+        """The first moment from ``job.at`` on at which some shift could take it.
+
+        Only two of the filters lift by themselves: a shift that has not begun
+        frees at its start, a cooling-down courier when their lock runs out.
+        The wrong location and a used-up capacity never heal, so a shift that
+        fails either of them is not waited for. The answer is ``job.at`` while
+        a courier is eligible already, and ``None`` when no amount of waiting
+        would help.
+        """
+        loads = taken or {}
+        soonest: datetime | None = None
+        for shift in self.roster:
+            candidate = Candidate(shift, loads.get(shift.worker, 0))
+            moment = self._frees_at(job, candidate)
+            if moment is not None and (soonest is None or moment < soonest):
+                soonest = moment
+        return soonest
