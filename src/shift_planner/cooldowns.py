@@ -61,6 +61,13 @@ class CooldownBoard:
 
     A board is immutable: recording a refusal returns a new board. Expiry is
     read off the clock, so an untouched board unlocks everyone on its own.
+
+    Refusals may arrive out of order, and none of them ends a worker's lock
+    earlier than the lock on record. A refusal from before that lock began is
+    merged with it when the two overlap or touch: the board keeps one lock from
+    the earlier ``since`` to the later ``until``. When the refusal's own lock
+    would have ended before the recorded one began, the recorded lock stays
+    unchanged.
     """
 
     locks: tuple[CooldownLock, ...] = ()
@@ -85,13 +92,16 @@ class CooldownBoard:
         return None
 
     def refuse(self, worker: str, moment: datetime) -> "CooldownBoard":
-        fresh = self.cooldown.lock(worker, moment)
+        updated = self.cooldown.lock(worker, moment)
         current = self.lock_for(worker)
-        # Refusing again while a lock still holds must not cut it short.
-        if current is not None and current.holds_at(moment) and current.until > fresh.until:
-            fresh = replace(fresh, until=current.until)
+        # A repeated or late-recorded refusal must not cut the lock short.
+        if current is not None and moment < current.until:
+            if updated.until < current.since:
+                updated = current
+            elif updated.until < current.until:
+                updated = replace(updated, until=current.until)
         kept = tuple(lock for lock in self.locks if lock.worker != worker)
-        return CooldownBoard(kept + (fresh,), self.cooldown)
+        return CooldownBoard(kept + (updated,), self.cooldown)
 
     def locked(self, worker: str, moment: datetime) -> bool:
         lock = self.lock_for(worker)

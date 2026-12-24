@@ -148,6 +148,26 @@ def test_a_cooldown_is_judged_at_the_moment_of_the_job():
     assert reason(NOON + timedelta(minutes=20)) is AssignmentReason.ELIGIBLE
 
 
+def test_a_refusal_recorded_late_does_not_hand_the_job_back():
+    roster = Roster(
+        [
+            Shift("anna", "depot-north", NOON, FOUR_HOURS, capacity=5),
+            Shift("boris", "depot-north", NOON, FOUR_HOURS, capacity=5),
+        ]
+    )
+    dispatcher = Dispatcher(roster, cooldowns=CooldownBoard(cooldown=TWENTY)).refuse(
+        "anna", NOON
+    )
+    while_locked = Job("depot-north", NOON + timedelta(minutes=15))
+    once_lifted = Job("depot-north", NOON + timedelta(minutes=20))
+
+    late = dispatcher.refuse("anna", NOON - timedelta(minutes=10))
+
+    assert dispatcher.assign(while_locked).worker == "boris"
+    assert late.assign(while_locked).worker == "boris"
+    assert late.assign(once_lifted).worker == "anna"
+
+
 def test_refuse_returns_a_new_dispatcher_and_carries_policy_and_roster():
     roster = Roster(
         [

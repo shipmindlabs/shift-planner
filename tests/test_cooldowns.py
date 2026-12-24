@@ -59,6 +59,52 @@ def test_refusing_after_the_lock_lifted_starts_a_fresh_one(clock):
     assert again.lifts_at("anna", clock.now) == clock.now + timedelta(minutes=20)
 
 
+def test_a_refusal_recorded_late_does_not_cut_the_lock_short(clock):
+    board = CooldownBoard(cooldown=TWENTY).refuse("anna", clock.now)
+    board = board.refuse("anna", clock.now - timedelta(minutes=10))
+    assert len(board) == 1
+    assert board.locked("anna", clock.now)
+
+    clock.tick(timedelta(minutes=19, seconds=59))
+    assert board.locked("anna", clock.now)
+
+    clock.tick(timedelta(seconds=1))
+    assert not board.locked("anna", clock.now)
+
+
+def test_a_refusal_wholly_before_the_lock_leaves_it_unchanged(clock):
+    board = CooldownBoard(cooldown=TWENTY).refuse("anna", clock.now)
+    recorded = board.lock_for("anna")
+
+    late = board.refuse("anna", clock.now - timedelta(hours=1))
+
+    assert late.lock_for("anna") == recorded
+    assert len(late) == 1
+
+
+@pytest.mark.parametrize(
+    "earlier_by, duration, ends_after",
+    [
+        pytest.param(10, 20, 20, id="overlapping"),
+        pytest.param(20, 20, 20, id="touching"),
+        pytest.param(10, 45, 35, id="outlasting"),
+    ],
+)
+def test_an_earlier_refusal_that_reaches_the_lock_merges_with_it(
+    clock, earlier_by, duration, ends_after
+):
+    recorded = CooldownBoard(cooldown=TWENTY).refuse("anna", clock.now)
+    board = CooldownBoard(recorded.locks, Cooldown(timedelta(minutes=duration)))
+    earlier = clock.now - timedelta(minutes=earlier_by)
+
+    merged = board.refuse("anna", earlier)
+
+    assert merged.lock_for("anna") == CooldownLock(
+        "anna", earlier, clock.now + timedelta(minutes=ends_after)
+    )
+    assert len(merged) == 1
+
+
 def test_refuse_returns_a_new_board_and_leaves_the_old_one_untouched(clock):
     board = CooldownBoard(cooldown=TWENTY)
     after = board.refuse("anna", clock.now)
