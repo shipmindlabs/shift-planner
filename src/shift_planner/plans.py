@@ -112,12 +112,15 @@ class Plan:
 
     ``limits`` caps a worker across the whole horizon: an ``int`` caps the
     number of shifts, a ``timedelta`` caps their summed length. Days are walked
-    in order, and a pattern that would carry its worker past the cap is skipped
-    while the walk goes on, so a shorter pattern later in the span may still
-    fit. ``rest`` is the break the drawn roster demands between two shifts of
-    one worker. The result is a function of the plan alone, which is what makes
-    redrawing it safe: :meth:`applied_to` replaces exactly what the plan owns
-    and leaves every other shift of the roster where it is.
+    in order and, within a day, shifts are counted from the earliest start, so
+    a cap cuts the latest shifts of the horizon first; patterns with the same
+    start are taken in the order they were given. A pattern that would carry
+    its worker past the cap is skipped while the walk goes on, so a shorter
+    pattern later in the span may still fit. ``rest`` is the break the drawn
+    roster demands between two shifts of one worker. The result is a function
+    of the plan alone, which is what makes redrawing it safe:
+    :meth:`applied_to` replaces exactly what the plan owns and leaves every
+    other shift of the roster where it is.
     """
 
     horizon: Horizon
@@ -150,10 +153,12 @@ class Plan:
         planned: list[Shift] = []
         counts: dict[str, int] = {}
         worked: dict[str, timedelta] = {}
+        # The sort is stable: patterns with the same start keep the given order.
+        by_start = sorted(self.patterns, key=lambda pattern: pattern.at)
         for day in self.horizon:
             if day in self.holidays:
                 continue
-            for pattern in self.patterns:
+            for pattern in by_start:
                 if not pattern.occurs_on(day):
                     continue
                 worker = pattern.worker

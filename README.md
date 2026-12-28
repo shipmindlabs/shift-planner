@@ -324,9 +324,11 @@ plan.applied_to(roster) == roster  # True, redrawing adds nothing
 #### Limits in shifts or in hours
 
 A limit is either a count or a duration. An `int` caps how many shifts a worker
-gets over the horizon; a `timedelta` caps their summed length. A pattern that
-would carry its worker past the cap is skipped and the walk goes on, so a
-shorter pattern later in the span may still fit.
+gets over the horizon; a `timedelta` caps their summed length. Days are counted
+in order, and within a day shifts are counted from the earliest start, whatever
+order the patterns were listed in, so a limit cuts the latest shifts first. A
+pattern that would carry its worker past the cap is skipped and the walk goes
+on, so a shorter pattern later in the span may still fit.
 
 ```python
 capped = Plan(
